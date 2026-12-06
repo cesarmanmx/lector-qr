@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b50ff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lector QR">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>Lector QR</title>
+<style>
+/* VOICE: herramienta directa, táctil, sin adornos
+   IDEA: el visor de un escáner — esquinas de encuadre sobre un campo negro
+   PICTURE: el visor grande arriba, con la cámara o la foto dentro
+   COLOUR and TYPE: tinta negra, blanco, azul eléctrico de acento; Archivo
+   LAYOUT: una columna: visor, botones grandes, resultado, historial */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0f14);--ink:light-dark(#0d0f14,#f2f3f7);--mute:light-dark(#5b6170,#9aa1b2);--line:light-dark(#e3e5eb,#262a35);--card:light-dark(#f4f5f8,#161922);--acc:#2b50ff;--ok:#1f9d55;--bad:#d93848}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:560px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+h1{font-size:32px;line-height:1.05;margin:4px 0 4px;font-weight:800;letter-spacing:-.02em}
+.sub{color:var(--mute);margin:0 0 16px;font-size:15px}
+button,.btn{font:600 16px/1 -apple-system,system-ui,sans-serif;min-height:48px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+button:focus-visible,.btn:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Lector QR</h1>
+<p class="sub">Apunta la cámara o toma una foto del código.</p>
+
+<style>
+.vf{position:relative;aspect-ratio:1/1;border-radius:22px;background:#0d0f14;overflow:hidden;display:grid;place-items:center}
+.vf video,.vf canvas,.vf img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.vf canvas{display:none}
+.corners{position:absolute;inset:16%;pointer-events:none}
+.corners i{position:absolute;width:22%;height:22%;border:5px solid #fff;border-radius:6px}
+.corners i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}
+.corners i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}
+.corners i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}
+.corners i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}
+.scan .corners i{border-color:var(--acc)}
+.laser{position:absolute;left:16%;right:16%;height:3px;background:var(--acc);box-shadow:0 0 14px var(--acc);top:16%;display:none;animation:sweep 2.2s ease-in-out infinite alternate}
+.scan .laser{display:block}
+@keyframes sweep{to{top:84%}}
+.idle{position:relative;color:#c9cdd8;text-align:center;padding:0 18%;font-size:15px}
+.idle svg{display:block;margin:0 auto 10px;width:64px;height:64px}
+.found .corners i{border-color:var(--ok)}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.ctl .full{grid-column:1/-1}
+.ctl input{position:absolute;opacity:0;width:1px;height:1px}
+.msg{min-height:22px;margin:10px 2px 0;font-size:14px;color:var(--mute)}
+.msg.err{color:var(--bad)}
+</style>
+<div class="vf" id="vf">
+  <div class="idle" id="idle">
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3"><rect x="6" y="6" width="20" height="20" rx="3"/><rect x="38" y="6" width="20" height="20" rx="3"/><rect x="6" y="38" width="20" height="20" rx="3"/><rect x="13" y="13" width="6" height="6" fill="currentColor"/><rect x="45" y="13" width="6" height="6" fill="currentColor"/><rect x="13" y="45" width="6" height="6" fill="currentColor"/><path d="M38 38h8v8M58 38v20H46M38 52v6"/></svg>
+    Toca <b>Escanear en vivo</b> o <b>Tomar foto</b>
+  </div>
+  <video id="vid" playsinline muted hidden></video>
+  <img id="pic" alt="" hidden>
+  <canvas id="cv"></canvas>
+  <div class="corners"><i></i><i></i><i></i><i></i></div>
+  <div class="laser"></div>
+</div>
+<div class="ctl">
+  <button class="pri full" id="live">Escanear en vivo</button>
+  <label class="btn">Tomar foto<input type="file" accept="image/*" capture="environment" id="cam"></label>
+  <label class="btn">Elegir imagen<input type="file" accept="image/*" id="gal"></label>
+</div>
+<p class="msg" id="msg" role="status"></p>
+
+<style>
+.res{margin-top:8px;border:1.5px solid var(--line);border-radius:18px;padding:16px;background:var(--card)}
+.res[hidden]{display:none}
+.kind{font-size:13px;font-weight:600;color:var(--acc);margin:0 0 6px}
+.val{font-size:18px;font-weight:600;overflow-wrap:anywhere;margin:0 0 12px;white-space:pre-wrap}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px;font-size:16px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere;font-weight:600}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+<section class="res" id="res" hidden aria-live="polite">
+  <p class="kind" id="kind"></p>
+  <div id="body"></div>
+  <div class="acts" id="acts"></div>
+</section>
+
+<style>
+.hist{margin-top:28px}
+.hh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.hh h2{font-size:20px;margin:0}
+.hh button{min-height:40px;font-size:14px;padding:0 12px}
+.hist ul{list-style:none;padding:0;margin:10px 0 0}
+.hist li{border-top:1px solid var(--line)}
+.hist li button{width:100%;justify-content:space-between;border:0;background:none;border-radius:0;padding:12px 2px;min-height:56px;text-align:left;font-weight:400}
+.hist li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.hist li time{color:var(--mute);font-size:13px;white-space:nowrap;flex:none}
+.empty{color:var(--mute);font-size:15px;margin:10px 0 0}
+</style>
+<section class="hist">
+  <div class="hh"><h2>Historial</h2><button id="clr" hidden>Borrar</button></div>
+  <ul id="list"></ul>
+  <p class="empty" id="empty">Aún no has leído ningún código.</p>
+</section>
+</div>
+
+<script src="jsQR.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const vf=$('vf'),vid=$('vid'),pic=$('pic'),cv=$('cv'),ctx=cv.getContext('2d',{willReadFrequently:true}),msg=$('msg');
+let stream=null,raf=0,hist=[];
+const KEY='qr-hist-v1';
+try{hist=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){hist=[]}
+
+const say=(t,err)=>{msg.textContent=t;msg.className='msg'+(err?' err':'')};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function decode(src,w,h){
+  cv.width=w;cv.height=h;ctx.drawImage(src,0,0,w,h);
+  const d=ctx.getImageData(0,0,w,h);
+  const r=jsQR(d.data,w,h,{inversionAttempts:'attemptBoth'});
+  return r&&r.data?r.data:null;
+}
+
+function stopLive(){
+  cancelAnimationFrame(raf);
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  vid.hidden=true;vf.classList.remove('scan');$('live').textContent='Escanear en vivo';
+}
+
+async function startLive(){
+  if(stream){stopLive();say('');return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('La cámara en vivo no está disponible aquí. Usa «Tomar foto».',true);return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+  }catch(e){
+    stream=null;say('No se permitió la cámara. Ve a Ajustes › Safari › Cámara y elige «Preguntar» o «Permitir», o usa «Tomar foto».',true);return;
+  }
+  pic.hidden=true;$('idle').hidden=true;vf.classList.remove('found');
+  vid.srcObject=stream;vid.hidden=false;
+  try{await vid.play()}catch(e){}
+  vf.classList.add('scan');$('live').textContent='Detener';say('Buscando código…');
+  const tick=()=>{
+    if(!stream)return;
+    if(vid.readyState>=2&&vid.videoWidth){
+      const s=Math.min(1,640/Math.max(vid.videoWidth,vid.videoHeight));
+      const t=decode(vid,Math.round(vid.videoWidth*s),Math.round(vid.videoHeight*s));
+      if(t){if(navigator.vibrate)try{navigator.vibrate(80)}catch(e){}stopLive();vf.classList.add('found');show(t,true);return}
+    }
+    raf=requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+function readFile(f){
+  if(!f)return;
+  stopLive();say('Leyendo imagen…');vf.classList.remove('found');
+  const url=URL.createObjectURL(f);
+  const img=new Image();
+  img.onload=()=>{
+    pic.src=url;pic.hidden=false;$('idle').hidden=true;
+    const W=img.naturalWidth,H=img.naturalHeight,M=Math.max(W,H);
+    let t=null;
+    for(const target of [1000,1600,600,2400]){
+      const s=Math.min(1,target/M);
+      t=decode(img,Math.round(W*s),Math.round(H*s));
+      if(t||s===1)break;
+    }
+    if(t){vf.classList.add('found');show(t,true)}
+    else say('No encontré un código QR. Acércate, enfoca bien y que el código ocupe buena parte de la foto.',true);
+  };
+  img.onerror=()=>say('No pude abrir esa imagen.',true);
+  img.src=url;
+}
+
+function classify(t){
+  if(/^https?:\/\//i.test(t))return{k:'Enlace',url:t};
+  if(/^WIFI:/i.test(t)){
+    const g=k=>{const m=t.match(new RegExp('[:;]'+k+':((?:\\\\.|[^;])*)','i'));return m?m[1].replace(/\\(.)/g,'$1'):''};
+    return{k:'Red Wi‑Fi',wifi:{Red:g('S'),'Contraseña':g('P'),Seguridad:g('T')||'Abierta'},copy:g('P')};
+  }
+  if(/^mailto:/i.test(t))return{k:'Correo',url:t,show:t.slice(7)};
+  if(/^tel:/i.test(t))return{k:'Teléfono',url:t,show:t.slice(4)};
+  if(/^(smsto|sms):/i.test(t))return{k:'Mensaje SMS',show:t.replace(/^(smsto|sms):/i,'')};
+  if(/^BEGIN:VCARD/i.test(t)){const n=(t.match(/\nFN:(.*)/i)||[])[1]||'';return{k:'Contacto',show:n?n+'\n\n'+t:t}}
+  if(/^www\.\S+$/i.test(t))return{k:'Enlace',url:'https://'+t};
+  return{k:'Texto'};
+}
+
+function show(t,save){
+  const c=classify(t);
+  $('kind').textContent=c.k;
+  let b='';
+  if(c.wifi){b='<dl class="kv">'+Object.entries(c.wifi).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v||'—')}</dd>`).join('')+'</dl>'}
+  else b=`<p class="val">${esc(c.show||t)}</p>`;
+  $('body').innerHTML=b;
+  let a='';
+  if(c.url)a+=`<a class="btn pri" href="${esc(c.url)}" target="_blank" rel="noopener">Abrir</a>`;
+  a+=`<button data-copy="${esc(c.copy||t)}">${c.copy?'Copiar contraseña':'Copiar'}</button>`;
+  if(c.copy)a+=`<button data-copy="${esc(t)}">Copiar todo</button>`;
+  $('acts').innerHTML=a;
+  $('res').hidden=false;
+  say('¡Código leído!');
+  if(save){
+    hist=hist.filter(h=>h.t!==t);hist.unshift({t,at:Date.now()});hist=hist.slice(0,30);
+    try{localStorage.setItem(KEY,JSON.stringify(hist))}catch(e){}
+    render();
+  }
+  $('res').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+function fmt(ms){const d=new Date(ms),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('es-MX',{day:'numeric',month:'short'})}
+function render(){
+  $('list').innerHTML=hist.map((h,i)=>`<li><button data-i="${i}"><span>${esc(h.t)}</span><time>${esc(fmt(h.at))}</time></button></li>`).join('');
+  $('empty').hidden=hist.length>0;$('clr').hidden=!hist.length;
+}
+
+$('live').addEventListener('click',startLive);
+$('cam').addEventListener('change',e=>{readFile(e.target.files[0]);e.target.value=''});
+$('gal').addEventListener('change',e=>{readFile(e.target.files[0]);e.target.value=''});
+$('acts').addEventListener('click',async e=>{
+  const b=e.target.closest('[data-copy]');if(!b)return;
+  const old=b.textContent;
+  try{await navigator.clipboard.writeText(b.dataset.copy);b.textContent='Copiado ✓'}
+  catch(err){b.textContent='No se pudo copiar'}
+  setTimeout(()=>b.textContent=old,1600);
+});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)show(hist[+b.dataset.i].t,false)});
+$('clr').addEventListener('click',()=>{hist=[];try{localStorage.removeItem(KEY)}catch(e){}render()});
+if(typeof jsQR==='undefined')say('No se cargó el lector. Abre la app una vez con internet.',true);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopLive()});
+render();
+}
+</script>
+</body>
+</html>
